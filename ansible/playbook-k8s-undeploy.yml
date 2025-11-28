@@ -1,0 +1,76 @@
+---
+- name: Undeploy Weather App from Kubernetes
+  hosts: kubernetes
+  gather_facts: yes
+  vars:
+    app_namespace: weather-app
+    
+  tasks:
+    - name: Delete Ingress
+      kubernetes.core.k8s:
+        state: absent
+        api_version: networking.k8s.io/v1
+        kind: Ingress
+        name: weather-ingress
+        namespace: "{{ app_namespace }}"
+      ignore_errors: yes
+      
+    - name: Delete frontend Service
+      kubernetes.core.k8s:
+        state: absent
+        api_version: v1
+        kind: Service
+        name: weather-frontend
+        namespace: "{{ app_namespace }}"
+        
+    - name: Delete frontend Deployment
+      kubernetes.core.k8s:
+        state: absent
+        api_version: apps/v1
+        kind: Deployment
+        name: weather-frontend
+        namespace: "{{ app_namespace }}"
+        
+    - name: Delete backend Service
+      kubernetes.core.k8s:
+        state: absent
+        api_version: v1
+        kind: Service
+        name: weather-backend
+        namespace: "{{ app_namespace }}"
+        
+    - name: Delete backend Deployment
+      kubernetes.core.k8s:
+        state: absent
+        api_version: apps/v1
+        kind: Deployment
+        name: weather-backend
+        namespace: "{{ app_namespace }}"
+        
+    - name: Delete backend Secret
+      kubernetes.core.k8s:
+        state: absent
+        api_version: v1
+        kind: Secret
+        name: backend-secret
+        namespace: "{{ app_namespace }}"
+        
+    - name: Delete backend ConfigMap
+      kubernetes.core.k8s:
+        state: absent
+        api_version: v1
+        kind: ConfigMap
+        name: backend-config
+        namespace: "{{ app_namespace }}"
+        
+    - name: Delete namespace
+      kubernetes.core.k8s:
+        state: absent
+        api_version: v1
+        kind: Namespace
+        name: "{{ app_namespace }}"
+        
+    - name: Display undeployment information
+      debug:
+        msg: "Weather App has been successfully removed from Kubernetes"
+

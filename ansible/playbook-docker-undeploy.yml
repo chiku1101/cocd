@@ -1,0 +1,46 @@
+---
+- name: Undeploy Weather App using Docker Compose
+  hosts: localhost
+  connection: local
+  gather_facts: yes
+  vars:
+    compose_file: ../docker-compose.yml
+    project_name: cocd
+    
+  tasks:
+    - name: Check if Docker Compose is available
+      command: which docker-compose
+      register: docker_compose_check
+      changed_when: false
+      failed_when: false
+      
+    - name: Check if docker compose (plugin) is available
+      command: docker compose version
+      register: docker_compose_plugin_check
+      changed_when: false
+      failed_when: false
+      
+    - name: Set docker compose command
+      set_fact:
+        compose_cmd: "{{ 'docker compose' if docker_compose_plugin_check.rc == 0 else 'docker-compose' }}"
+        
+    - name: Stop and remove containers
+      command: "{{ compose_cmd }} -f {{ compose_file }} -p {{ project_name }} down"
+      args:
+        chdir: "{{ playbook_dir }}/.."
+      register: stop_result
+      changed_when: "'Removed' in stop_result.stdout or 'Stopped' in stop_result.stdout"
+      ignore_errors: yes
+      
+    - name: Remove volumes (optional)
+      command: "{{ compose_cmd }} -f {{ compose_file }} -p {{ project_name }} down -v"
+      args:
+        chdir: "{{ playbook_dir }}/.."
+      when: remove_volumes | default(false)
+      register: volume_result
+      changed_when: "'Removed' in volume_result.stdout"
+      
+    - name: Display undeployment information
+      debug:
+        msg: "Weather App has been successfully removed from Docker"
+

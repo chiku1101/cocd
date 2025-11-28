@@ -1,0 +1,38 @@
+
+services:
+  weather-backend:
+    build:
+      context: ./weather_backend-main
+      dockerfile: Dockerfile
+    container_name: weather-backend
+    ports:
+      - "9090:9090"
+    environment:
+      - SPRING_PROFILES_ACTIVE=prod
+    networks:
+      - weather-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9090 || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    restart: unless-stopped
+
+  weather-frontend:
+    build:
+      context: ./weather_frontend-main
+      dockerfile: Dockerfile
+    container_name: weather-frontend
+    ports:
+      - "80:80"
+    depends_on:
+      - weather-backend
+    networks:
+      - weather-network
+    restart: unless-stopped
+
+networks:
+  weather-network:
+    driver: bridge
+

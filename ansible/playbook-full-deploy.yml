@@ -1,0 +1,158 @@
+---
+- name: Full Deployment - Build Images and Deploy to Kubernetes
+  hosts: localhost
+  connection: local
+  gather_facts: yes
+  vars:
+    docker_registry: ""
+    image_tag: latest
+    app_namespace: weather-app
+    
+  tasks:
+    - name: Build Docker images
+      block:
+        - name: Check if Docker is available
+          command: which docker
+          register: docker_check
+          changed_when: false
+          failed_when: false
+          
+        - name: Fail if Docker is not found
+          fail:
+            msg: "Docker is not installed or not in PATH"
+          when: docker_check.rc != 0
+          
+        - name: Build backend Docker image
+          community.docker.docker_image:
+            name: "{{ 'cocd-weather-backend' if docker_registry == '' else docker_registry + '/cocd-weather-backend' }}"
+            tag: "{{ image_tag }}"
+            source: build
+            build:
+              path: ../weather_backend-main
+              dockerfile: Dockerfile
+            state: present
+            force_source: yes
+            
+        - name: Build frontend Docker image
+          community.docker.docker_image:
+            name: "{{ 'cocd-weather-frontend' if docker_registry == '' else docker_registry + '/cocd-weather-frontend' }}"
+            tag: "{{ image_tag }}"
+            source: build
+            build:
+              path: ../weather_frontend-main
+              dockerfile: Dockerfile
+            state: present
+            force_source: yes
+            
+    - name: Deploy to Kubernetes
+      block:
+        - name: Check if kubectl is available
+          command: which kubectl
+          register: kubectl_check
+          changed_when: false
+          failed_when: false
+          
+        - name: Fail if kubectl is not found
+          fail:
+            msg: "kubectl is not installed or not in PATH"
+          when: kubectl_check.rc != 0
+          
+        - name: Check Kubernetes cluster connection
+          kubernetes.core.k8s_info:
+            api_version: v1
+            kind: Node
+          register: k8s_connection
+          failed_when: false
+          
+        - name: Verify Kubernetes cluster is accessible
+          fail:
+            msg: "Cannot connect to Kubernetes cluster. Please check your kubeconfig."
+          when: k8s_connection.resources | length == 0
+          
+        - name: Create namespace
+          kubernetes.core.k8s:
+            state: present
+            definition:
+              apiVersion: v1
+              kind: Namespace
+              metadata:
+                name: "{{ app_namespace }}"
+                labels:
+                  name: "{{ app_namespace }}"
+                  
+        - name: Create backend ConfigMap
+          kubernetes.core.k8s:
+            state: present
+            definition: "{{ lookup('file', '../k8s/backend-configmap.yaml') | from_yaml }}"
+            
+        - name: Create backend Secret
+          kubernetes.core.k8s:
+            state: present
+            definition: "{{ lookup('file', '../k8s/backend-secret.yaml') | from_yaml }}"
+            
+        - name: Deploy backend Deployment
+          kubernetes.core.k8s:
+            state: present
+            definition: "{{ lookup('file', '../k8s/backend-deployment.yaml') | from_yaml }}"
+            
+        - name: Deploy backend Service
+          kubernetes.core.k8s:
+            state: present
+            definition: "{{ lookup('file', '../k8s/backend-service.yaml') | from_yaml }}"
+            
+        - name: Deploy frontend Deployment
+          kubernetes.core.k8s:
+            state: present
+            definition: "{{ lookup('file', '../k8s/frontend-deployment.yaml') | from_yaml }}"
+            
+        - name: Deploy frontend Service
+          kubernetes.core.k8s:
+            state: present
+            definition: "{{ lookup('file', '../k8s/frontend-service.yaml') | from_yaml }}"
+            
+        - name: Deploy Ingress (optional)
+          kubernetes.core.k8s:
+            state: present
+            definition: "{{ lookup('file', '../k8s/ingress.yaml') | from_yaml }}"
+          ignore_errors: yes
+          
+        - name: Wait for backend pods to be ready
+          kubernetes.core.k8s_info:
+            api_version: v1
+            kind: Pod
+            namespace: "{{ app_namespace }}"
+            label_selectors:
+              - app=weather-backend
+          register: backend_pods
+          until: backend_pods.resources | selectattr('status.phase', 'equalto', 'Running') | list | length == backend_pods.resources | length
+          retries: 30
+          delay: 10
+          
+        - name: Wait for frontend pods to be ready
+          kubernetes.core.k8s_info:
+            api_version: v1
+            kind: Pod
+            namespace: "{{ app_namespace }}"
+            label_selectors:
+              - app=weather-frontend
+          register: frontend_pods
+          until: frontend_pods.resources | selectattr('status.phase', 'equalto', 'Running') | list | length == frontend_pods.resources | length
+          retries: 30
+          delay: 10
+          
+        - name: Get service information
+          kubernetes.core.k8s_info:
+            api_version: v1
+            kind: Service
+            namespace: "{{ app_namespace }}"
+            name: weather-frontend
+          register: frontend_service
+          
+        - name: Display deployment information
+          debug:
+            msg:
+              - "Deployment completed successfully!"
+              - "Frontend Service: {{ frontend_service.resources[0].status.loadBalancer.ingress[0].hostname if frontend_service.resources[0].status.loadBalancer.ingress is defined else 'Use port-forward or Ingress' }}"
+              - "Backend Service: weather-backend.{{ app_namespace }}.svc.cluster.local:9090"
+              - "To access via port-forward: kubectl port-forward -n {{ app_namespace }} svc/weather-frontend 80:80"
+

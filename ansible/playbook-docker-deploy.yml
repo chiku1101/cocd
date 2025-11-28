@@ -1,0 +1,78 @@
+---
+- name: Deploy Weather App using Docker Compose
+  hosts: localhost
+  connection: local
+  gather_facts: yes
+  vars:
+    compose_file: ../docker-compose.yml
+    project_name: cocd
+    
+  tasks:
+    - name: Check if Docker is available
+      command: which docker
+      register: docker_check
+      changed_when: false
+      failed_when: false
+      
+    - name: Fail if Docker is not found
+      fail:
+        msg: "Docker is not installed or not in PATH"
+      when: docker_check.rc != 0
+      
+    - name: Check if Docker Compose is available
+      command: which docker-compose
+      register: docker_compose_check
+      changed_when: false
+      failed_when: false
+      
+    - name: Check if docker compose (plugin) is available
+      command: docker compose version
+      register: docker_compose_plugin_check
+      changed_when: false
+      failed_when: false
+      
+    - name: Set docker compose command
+      set_fact:
+        compose_cmd: "{{ 'docker compose' if docker_compose_plugin_check.rc == 0 else 'docker-compose' }}"
+        
+    - name: Build Docker images
+      command: "{{ compose_cmd }} -f {{ compose_file }} -p {{ project_name }} build"
+      args:
+        chdir: "{{ playbook_dir }}/.."
+      register: build_result
+      changed_when: "'Successfully built' in build_result.stdout or 'Successfully tagged' in build_result.stdout"
+      
+    - name: Start containers
+      command: "{{ compose_cmd }} -f {{ compose_file }} -p {{ project_name }} up -d"
+      args:
+        chdir: "{{ playbook_dir }}/.."
+      register: start_result
+      changed_when: "'Created' in start_result.stdout or 'Started' in start_result.stdout"
+      
+    - name: Wait for services to be healthy
+      wait_for:
+        host: localhost
+        port: "{{ item.port }}"
+        delay: 5
+        timeout: 60
+      loop:
+        - { name: 'backend', port: 9090 }
+        - { name: 'frontend', port: 80 }
+      ignore_errors: yes
+      
+    - name: Get container status
+      command: "{{ compose_cmd }} -f {{ compose_file }} -p {{ project_name }} ps"
+      args:
+        chdir: "{{ playbook_dir }}/.."
+      register: container_status
+      changed_when: false
+      
+    - name: Display deployment information
+      debug:
+        msg:
+          - "Docker deployment completed successfully!"
+          - "Frontend: http://localhost"
+          - "Backend: http://localhost:9090"
+          - "Container status:"
+          - "{{ container_status.stdout_lines }}"
+

@@ -1,0 +1,129 @@
+---
+- name: Deploy Weather App using Docker directly (without Compose)
+  hosts: localhost
+  connection: local
+  gather_facts: yes
+  vars:
+    backend_image: cocd-weather-backend:latest
+    frontend_image: cocd-weather-frontend:latest
+    backend_port: 9090
+    frontend_port: 80
+    network_name: weather-network
+    
+  tasks:
+    - name: Check if Docker is available
+      command: which docker
+      register: docker_check
+      changed_when: false
+      failed_when: false
+      
+    - name: Fail if Docker is not found
+      fail:
+        msg: "Docker is not installed or not in PATH"
+      when: docker_check.rc != 0
+      
+    - name: Create Docker network
+      community.docker.docker_network:
+        name: "{{ network_name }}"
+        driver: bridge
+      register: network_result
+      
+    - name: Build backend image
+      community.docker.docker_image:
+        name: "{{ backend_image }}"
+        source: build
+        build:
+          path: ../weather_backend-main
+          dockerfile: Dockerfile
+        state: present
+        force_source: yes
+      register: backend_build
+      
+    - name: Build frontend image
+      community.docker.docker_image:
+        name: "{{ frontend_image }}"
+        source: build
+        build:
+          path: ../weather_frontend-main
+          dockerfile: Dockerfile
+        state: present
+        force_source: yes
+      register: frontend_build
+      
+    - name: Remove existing backend container if exists
+      community.docker.docker_container:
+        name: weather-backend
+        state: absent
+      ignore_errors: yes
+      
+    - name: Remove existing frontend container if exists
+      community.docker.docker_container:
+        name: weather-frontend
+        state: absent
+      ignore_errors: yes
+      
+    - name: Start backend container
+      community.docker.docker_container:
+        name: weather-backend
+        image: "{{ backend_image }}"
+        state: started
+        restart_policy: unless-stopped
+        networks:
+          - name: "{{ network_name }}"
+        ports:
+          - "{{ backend_port }}:9090"
+        env:
+          SPRING_PROFILES_ACTIVE: "prod"
+        healthcheck:
+          test: ["CMD", "curl", "-f", "http://localhost:9090 || exit 1"]
+          interval: 30s
+          timeout: 10s
+          retries: 3
+          start_period: 40s
+      register: backend_container
+      
+    - name: Start frontend container
+      community.docker.docker_container:
+        name: weather-frontend
+        image: "{{ frontend_image }}"
+        state: started
+        restart_policy: unless-stopped
+        networks:
+          - name: "{{ network_name }}"
+        ports:
+          - "{{ frontend_port }}:80"
+        depends_on:
+          - weather-backend
+      register: frontend_container
+      
+    - name: Wait for backend to be ready
+      wait_for:
+        host: localhost
+        port: "{{ backend_port }}"
+        delay: 10
+        timeout: 60
+      ignore_errors: yes
+      
+    - name: Wait for frontend to be ready
+      wait_for:
+        host: localhost
+        port: "{{ frontend_port }}"
+        delay: 5
+        timeout: 30
+      ignore_errors: yes
+      
+    - name: Get container status
+      command: docker ps --filter "name=weather-" --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"
+      register: container_status
+      changed_when: false
+      
+    - name: Display deployment information
+      debug:
+        msg:
+          - "Docker deployment completed successfully!"
+          - "Frontend: http://localhost"
+          - "Backend: http://localhost:{{ backend_port }}"
+          - "Network: {{ network_name }}"
+          - "Container status:"
+          - "{{ container_status.stdout_lines }}"
+

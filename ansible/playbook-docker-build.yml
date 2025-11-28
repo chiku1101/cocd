@@ -1,0 +1,50 @@
+---
+- name: Build Docker Images
+  hosts: localhost
+  connection: local
+  gather_facts: yes
+  vars:
+    docker_registry: ""
+    image_tag: latest
+    
+  tasks:
+    - name: Check if Docker is available
+      command: which docker
+      register: docker_check
+      changed_when: false
+      failed_when: false
+      
+    - name: Fail if Docker is not found
+      fail:
+        msg: "Docker is not installed or not in PATH"
+      when: docker_check.rc != 0
+      
+    - name: Build backend Docker image
+      community.docker.docker_image:
+        name: "{{ 'cocd-weather-backend' if docker_registry == '' else docker_registry + '/cocd-weather-backend' }}"
+        tag: "{{ image_tag }}"
+        source: build
+        build:
+          path: ../weather_backend-main
+          dockerfile: Dockerfile
+        state: present
+        force_source: yes
+        
+    - name: Build frontend Docker image
+      community.docker.docker_image:
+        name: "{{ 'cocd-weather-frontend' if docker_registry == '' else docker_registry + '/cocd-weather-frontend' }}"
+        tag: "{{ image_tag }}"
+        source: build
+        build:
+          path: ../weather_frontend-main
+          dockerfile: Dockerfile
+        state: present
+        force_source: yes
+        
+    - name: Display build information
+      debug:
+        msg:
+          - "Docker images built successfully!"
+          - "Backend: {{ 'cocd-weather-backend' if docker_registry == '' else docker_registry + '/cocd-weather-backend' }}:{{ image_tag }}"
+          - "Frontend: {{ 'cocd-weather-frontend' if docker_registry == '' else docker_registry + '/cocd-weather-frontend' }}:{{ image_tag }}"
+

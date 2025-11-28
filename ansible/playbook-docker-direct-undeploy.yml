@@ -1,0 +1,31 @@
+---
+- name: Undeploy Weather App using Docker directly
+  hosts: localhost
+  connection: local
+  gather_facts: yes
+  vars:
+    network_name: weather-network
+    
+  tasks:
+    - name: Stop and remove backend container
+      community.docker.docker_container:
+        name: weather-backend
+        state: absent
+      ignore_errors: yes
+      
+    - name: Stop and remove frontend container
+      community.docker.docker_container:
+        name: weather-frontend
+        state: absent
+      ignore_errors: yes
+      
+    - name: Remove Docker network
+      community.docker.docker_network:
+        name: "{{ network_name }}"
+        state: absent
+      ignore_errors: yes
+      
+    - name: Display undeployment information
+      debug:
+        msg: "Weather App containers have been successfully removed from Docker"
+
